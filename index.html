@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHIP-8 模擬器 — 1977 年的虛擬主機</title>
+<meta name="description" content="在瀏覽器裡執行完整的 CHIP-8 模擬器：35 個指令、4KB RAM、64×32 螢幕、十六進位鍵盤、內建三款手寫組譯 ROM，可載入自己的 .ch8 檔案（本機處理，不上傳）。">
+<style>
+:root{
+  --bg:#0b0e11; --panel:#141a20; --panel2:#1a222b; --line:#2a3542;
+  --text:#e8eef4; --muted:#9db0c0; --accent:#57e389; --accent2:#ffc857;
+  --danger:#ff7a7a; --radius:14px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#16222c,var(--bg));color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+a{color:var(--accent)}
+.wrap{max-width:1120px;margin:0 auto;padding:16px 14px 40px}
+header{text-align:center;padding:18px 0 6px}
+h1{margin:0;font-size:clamp(1.6rem,5vw,2.4rem);letter-spacing:.04em}
+h1 .chip{color:var(--accent);font-family:ui-monospace,Menlo,Consolas,monospace}
+.sub{color:var(--muted);margin:6px auto 0;max-width:720px;font-size:.95rem}
+.grid{display:grid;gap:14px;margin-top:16px}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.card h2{margin:0 0 10px;font-size:1.02rem;letter-spacing:.05em}
+.card h2 .en{color:var(--muted);font-size:.78rem;font-weight:400;margin-left:6px}
+.screen-shell{position:relative;background:#000;border-radius:10px;padding:10px;border:1px solid #000;
+  box-shadow:inset 0 0 40px rgba(0,0,0,.8),0 0 0 1px var(--line)}
+canvas#screen{display:block;width:100%;height:auto;image-rendering:pixelated;border-radius:4px;background:#04140a}
+.scanlines{pointer-events:none;position:absolute;inset:10px;border-radius:4px;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px)}
+.statusbar{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:.85rem;color:var(--muted);
+  font-family:ui-monospace,Menlo,Consolas,monospace}
+.statusbar b{color:var(--text);font-weight:600}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button,.filebtn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;
+  padding:9px 14px;font-size:.92rem;cursor:pointer;min-height:42px}
+button:hover,.filebtn:hover{border-color:var(--accent)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--accent);color:#06280f;border-color:var(--accent);font-weight:700}
+button[aria-pressed="true"]{background:var(--accent);color:#06280f;border-color:var(--accent);font-weight:700}
+.filebtn{display:inline-flex;align-items:center}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.sliders{display:grid;gap:8px;margin-top:12px;font-size:.9rem}
+.sliders label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+input[type=range]{flex:1;min-width:120px;accent-color:var(--accent)}
+select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:40px}
+.romrow{display:flex;flex-wrap:wrap;gap:8px}
+.romdesc{color:var(--muted);font-size:.9rem;margin:10px 0 0}
+.keypad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-width:340px;margin:0 auto}
+.keypad button{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1.05rem;padding:12px 4px;touch-action:none;user-select:none;-webkit-user-select:none}
+.keypad button small{display:block;font-size:.68rem;color:var(--muted);font-family:inherit}
+.keypad button.down{background:var(--accent2);color:#2a1c00;border-color:var(--accent2)}
+.keypad button.down small{color:#5a4300}
+.regs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem}
+.reg{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;text-align:center}
+.reg span{display:block;color:var(--muted);font-size:.7rem}
+.reg.flag{border-color:var(--accent2)}
+pre.disasm,pre.listing{background:#0a0f14;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;line-height:1.5;overflow-x:auto;margin:0;white-space:pre}
+pre.disasm .cur{color:var(--accent);font-weight:700}
+pre.listing{max-height:340px;overflow:auto}
+.quirk{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--line);font-size:.9rem}
+.quirk:last-child{border-bottom:none}
+.quirk input{margin-top:4px;width:18px;height:18px;accent-color:var(--accent);flex:none}
+.quirk small{display:block;color:var(--muted)}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--accent);padding:6px 0}
+table.op{border-collapse:collapse;width:100%;font-size:.82rem;font-family:ui-monospace,Menlo,Consolas,monospace}
+table.op td,table.op th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+.hint{color:var(--muted);font-size:.88rem}
+kbd{background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em}
+footer{margin-top:26px;color:var(--muted);font-size:.82rem;border-top:1px solid var(--line);padding-top:14px}
+.err{color:var(--danger);min-height:1.2em;font-size:.9rem;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1><span class="chip">CHIP-8</span> 模擬器</h1>
+  <p class="sub">1977 年 RCA COSMAC VIP 上的虛擬主機，完整重現在瀏覽器裡：4KB RAM、16 個暫存器、64×32 單色螢幕、十六進位鍵盤與全部 35 個指令。內建三款手寫組譯的 ROM，也可以載入你自己的 <code>.ch8</code> 檔案。</p>
+</header>
+
+<div class="grid">
+  <div>
+    <section class="card" aria-label="螢幕與控制">
+      <h2>螢幕<span class="en">64 × 32 · XOR 繪圖</span></h2>
+      <div class="screen-shell">
+        <canvas id="screen" width="640" height="320" aria-label="CHIP-8 顯示畫面"></canvas>
+        <div class="scanlines"></div>
+      </div>
+      <div class="statusbar" id="statusbar">
+        <span>ROM <b id="st-rom">—</b></span>
+        <span>PC <b id="st-pc">0x200</b></span>
+        <span>指令 <b id="st-op">—</b></span>
+        <span>DT <b id="st-dt">0</b></span>
+        <span>ST <b id="st-st">0</b></span>
+        <span>週期 <b id="st-cycles">0</b></span>
+        <span id="st-state">執行中</span>
+      </div>
+      <div class="controls">
+        <button id="btn-pause" class="primary" type="button">⏸ 暫停</button>
+        <button id="btn-step" type="button">單步執行</button>
+        <button id="btn-frame" type="button">執行一幀</button>
+        <button id="btn-reset" type="button">↺ 重置</button>
+        <button id="btn-sound" type="button" aria-pressed="true">🔊 音效開</button>
+      </div>
+      <div class="sliders">
+        <label>速度 <input type="range" id="speed" min="1" max="40" step="1" value="10">
+          <span id="speed-val">10 指令/幀（約 600 IPS）</span></label>
+        <label>螢光色
+          <select id="theme">
+            <option value="green">綠色磷光（P1）</option>
+            <option value="amber">琥珀色（P3）</option>
+            <option value="ice">冰藍白</option>
+            <option value="magenta">洋紅霓虹</option>
+          </select>
+        </label>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+    </section>
+
+    <section class="card" aria-label="ROM 選擇" style="margin-top:14px">
+      <h2>內建 ROM<span class="en">hand-assembled in this page</span></h2>
+      <div class="romrow" id="romrow"></div>
+      <p class="romdesc" id="romdesc"></p>
+      <div class="controls">
+        <label class="filebtn" for="romfile">📂 載入自己的 .ch8 檔案</label>
+        <input type="file" id="romfile" accept=".ch8,.bin,application/octet-stream">
+      </div>
+      <p class="hint">檔案只在你的瀏覽器本機讀取、<strong>不會上傳</strong>到任何伺服器。ROM 上限 3,584 bytes（0x200–0xFFF）。</p>
+      <details>
+        <summary>目前 ROM 的組譯清單（位址：機器碼　原始碼）</summary>
+        <pre class="listing" id="listing"></pre>
+      </details>
+    </section>
+
+    <section class="card" aria-label="鍵盤" style="margin-top:14px">
+      <h2>十六進位鍵盤<span class="en">on-screen + keyboard</span></h2>
+      <div class="keypad" id="keypad"></div>
+      <p class="hint" style="text-align:center">實體鍵盤對應：<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd> / <kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd> / <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd> / <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd><kbd>V</kbd>，依序對應 CHIP-8 的 1 2 3 C / 4 5 6 D / 7 8 9 E / A 0 B F。也可以直接點按上方按鈕（支援觸控）。</p>
+    </section>
+  </div>
+
+  <div>
+    <section class="card" aria-label="暫存器">
+      <h2>暫存器<span class="en">V0–VF · I · PC · SP</span></h2>
+      <div class="regs" id="regs"></div>
+      <div class="regs" style="margin-top:6px;grid-template-columns:repeat(4,1fr)">
+        <div class="reg"><span>I</span><b id="reg-i">000</b></div>
+        <div class="reg"><span>PC</span><b id="reg-pc">200</b></div>
+        <div class="reg"><span>SP</span><b id="reg-sp">0</b></div>
+        <div class="reg"><span>堆疊深度</span><b id="reg-stack">0</b></div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="反組譯" style="margin-top:14px">
+      <h2>即時反組譯<span class="en">around PC</span></h2>
+      <pre class="disasm" id="disasm"></pre>
+      <p class="hint">▶ 為下一條要執行的指令。暫停後按「單步執行」可以逐條觀察暫存器與 VF 旗標的變化。</p>
+    </section>
+
+    <section class="card" aria-label="相容性 quirks" style="margin-top:14px">
+      <h2>相容性 Quirks<span class="en">historical variants</span></h2>
+      <p class="hint" style="margin-top:0">CHIP-8 在不同機器（COSMAC VIP、HP-48 的 CHIP-48／SUPER-CHIP、現代直譯器）之間有幾處行為差異。預設為現代常見行為，勾選可切換成原始 COSMAC VIP 行為，即時生效。</p>
+      <label class="quirk"><input type="checkbox" id="q-shift">
+        <span>移位使用 Vy（8XY6 / 8XYE）<small>原始：先把 Vy 複製到 Vx 再移位；現代：直接移位 Vx 本身，忽略 Vy。</small></span></label>
+      <label class="quirk"><input type="checkbox" id="q-loadstore">
+        <span>FX55 / FX65 後 I 遞增<small>原始：存取 V0–Vx 後 I += x+1；現代：I 不變。</small></span></label>
+      <label class="quirk"><input type="checkbox" id="q-wrap">
+        <span>Sprite 邊緣環繞（wrap）<small>勾選：超出右／下緣的像素繞回另一側；未勾選（現代多數）：裁切（clip）掉。</small></span></label>
+      <label class="quirk"><input type="checkbox" id="q-logicvf">
+        <span>邏輯運算清除 VF（8XY1 / 8XY2 / 8XY3）<small>原始 COSMAC VIP：OR / AND / XOR 後 VF = 0；現代：VF 不變。</small></span></label>
+      <p class="hint">其他固定選擇：字型放在 0x050；BNNN 跳到 NNN + V0（非 BXNN 變體）；FX1E 不改 VF；FX0A 在按鍵按下時完成（不等放開）；未知指令會停機並顯示錯誤，不會讓頁面當掉。</p>
+    </section>
+
+    <section class="card" aria-label="指令表" style="margin-top:14px">
+      <h2>指令集<span class="en">all 35 opcodes</span></h2>
+      <details>
+        <summary>展開 35 個指令一覽</summary>
+        <table class="op" id="optable"><thead><tr><th>指令</th><th>說明</th></tr></thead><tbody></tbody></table>
+      </details>
+      <details>
+        <summary>這台機器是怎麼運作的？</summary>
+        <p class="hint">CHIP-8 不是硬體 CPU，而是一套 1970 年代在 RCA COSMAC VIP 上以直譯器執行的虛擬機器規格：4KB 記憶體（0x000–0x1FF 原本是直譯器，程式從 0x200 開始）、16 個 8 位元暫存器 V0–VF（VF 兼任旗標）、16 位元索引暫存器 I、程式計數器 PC、16 層呼叫堆疊，以及兩個以 60Hz 遞減的計時器（delay 與 sound；sound 大於 0 時發出嗶聲）。畫面是 64×32 單色，繪圖以 XOR 方式疊上 8 像素寬的 sprite，發生像素碰撞時 VF = 1——這就是多數遊戲偵測碰撞的方法。本頁的模擬器核心是單一檔案內的純 JavaScript，沒有任何外部相依。</p>
+      </details>
+    </section>
+  </div>
+</div>
+
+<footer>
+  <p><strong>免責聲明：</strong>本站為非營利、教育與資訊用途的個人作品，與 RCA、HP 或任何 CHIP-8 相關權利人無關；CHIP-8 及其他名稱之權利歸各自所有人。內建 ROM 為本站原創手寫組譯程式；自行載入的 .ch8 檔案僅在你的裝置本機執行、不會上傳，請自行確認你有權使用該檔案。模擬行為力求符合公開規格，但不同歷史實作存在差異（見 Quirks），不保證與任何特定機器完全一致。本站不蒐集個人資料。</p>
+  <p>CHIP-8 模擬器 · 單一 HTML 檔案 · 無外部相依 · 字型 0x050 · 程式起始 0x200</p>
+</footer>
+</div>
+
+<script>
+'use strict';
+/* ================= CHIP-8 core (no DOM) ================= */
+var FONT = [
+  0xF0,0x90,0x90,0x90,0xF0, 0x20,0x60,0x20,0x20,0x70, 0xF0,0x10,0xF0,0x80,0xF0, 0xF0,0x10,0xF0,0x10,0xF0,
+  0x90,0x90,0xF0,0x10,0x10, 0xF0,0x80,0xF0,0x10,0xF0, 0xF0,0x80,0xF0,0x90,0xF0, 0xF0,0x10,0x20,0x40,0x40,
+  0xF0,0x90,0xF0,0x90,0xF0, 0xF0,0x90,0xF0,0x10,0xF0, 0xF0,0x90,0xF0,0x90,0x90, 0xE0,0x90,0xE0,0x90,0xE0,
+  0xF0,0x80,0x80,0x80,0xF0, 0xE0,0x90,0x90,0x90,0xE0, 0xF0,0x80,0xF0,0x80,0xF0, 0xF0,0x80,0xF0,0x80,0x80
+];
+var FONT_ADDR = 0x050, PROG_ADDR = 0x200, MEM_SIZE = 4096, DISP_W = 64, DISP_H = 32;
+
+function Chip8(quirks) {
+  this.quirks = {
+    shiftUsesVy: false,        // 8XY6/8XYE: shift Vy into Vx (original) vs shift Vx (modern)
+    loadStoreIncrementsI: false, // FX55/FX65: I += x+1 afterwards (original)
+    spriteWrap: false,         // DXYN: wrap pixels at edges vs clip (modern)
+    logicResetsVF: false       // 8XY1/2/3: VF = 0 afterwards (original COSMAC VIP)
+  };
+  if (quirks) for (var k in quirks) this.quirks[k] = !!quirks[k];
+  this.randomFn = Math.random;
+  this.rom = null; this.romName = '';
+  this.reset();
+}
+Chip8.prototype.reset = function () {
+  this.memory = new Uint8Array(MEM_SIZE);
+  this.memory.set(FONT, FONT_ADDR);
+  this.V = new Uint8Array(16);
+  this.I = 0; this.pc = PROG_ADDR;
+  this.stack = []; this.sp = 0;
+  this.delayTimer = 0; this.soundTimer = 0;
+  this.display = new Uint8Array(DISP_W * DISP_H);
+  this.keys = new Uint8Array(16);
+  this.waitingForKey = false;
+  this.halted = false; this.error = null;
+  this.cycles = 0; this.lastOpcode = 0;
+  if (this.rom) this.memory.set(this.rom, PROG_ADDR);
+};
+Chip8.prototype.loadROM = function (bytes, name) {
+  var arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  if (!arr.length) throw new Error('ROM 是空的');
+  if (arr.length > MEM_SIZE - PROG_ADDR) throw new Error('ROM 太大：' + arr.length + ' bytes（上限 ' + (MEM_SIZE - PROG_ADDR) + '）');
+  this.rom = arr; this.romName = name || 'custom.ch8';
+  this.reset();
+  return arr.length;
+};
+Chip8.prototype.setKey = function (key, down) { this.keys[key & 0xF] = down ? 1 : 0; };
+Chip8.prototype.tickTimers = function () {
+  if (this.delayTimer > 0) this.delayTimer--;
+  if (this.soundTimer > 0) this.soundTimer--;
+  return this.soundTimer > 0;
+};
+/* Run n instructions, ticking the 60Hz timers every 10 steps (~600 IPS). */
+Chip8.prototype.runCycles = function (n) {
+  for (var i = 0; i < n; i++) {
+    this.step();
+    if (i % 10 === 9) this.tickTimers();
+    if (this.halted) break;
+  }
+};
+Chip8.prototype.fail = function (msg) { this.halted = true; this.error = msg; };
+Chip8.prototype.step = function () {
+  if (this.halted) return this.lastOpcode;
+  var pc = this.pc & 0xFFF;
+  var op = (this.memory[pc] << 8) | this.memory[(pc + 1) & 0xFFF];
+  this.lastOpcode = op; this.cycles++;
+  var nnn = op & 0x0FFF, nn = op & 0xFF, n = op & 0xF;
+  var x = (op >> 8) & 0xF, y = (op >> 4) & 0xF;
+  var V = this.V;
+  this.pc = (pc + 2) & 0xFFF;
+  this.waitingForKey = false;
+  switch (op & 0xF000) {
+    case 0x0000:
+      if (op === 0x00E0) this.display.fill(0);                    // CLS
+      else if (op === 0x00EE) {                                  // RET
+        if (!this.stack.length) return this.fail('RET 但堆疊是空的 @0x' + pc.toString(16)), op;
+        this.pc = this.stack.pop(); this.sp = this.stack.length;
+      }
+      /* else 0NNN SYS: legacy machine-code call, treated as NOP */
+      break;
+    case 0x1000: this.pc = nnn; break;                           // JP addr
+    case 0x2000:                                                 // CALL addr
+      if (this.stack.length >= 16) return this.fail('呼叫堆疊溢位（16 層）@0x' + pc.toString(16)), op;
+      this.stack.push(this.pc); this.sp = this.stack.length; this.pc = nnn; break;
+    case 0x3000: if (V[x] === nn) this.pc = (this.pc + 2) & 0xFFF; break;   // SE Vx, byte
+    case 0x4000: if (V[x] !== nn) this.pc = (this.pc + 2) & 0xFFF; break;   // SNE Vx, byte
+    case 0x5000:
+      if (n !== 0) return this.fail('未知指令 0x' + op.toString(16) + ' @0x' + pc.toString(16)), op;
+      if (V[x] === V[y]) this.pc = (this.pc + 2) & 0xFFF; break;            // SE Vx, Vy
+    case 0x6000: V[x] = nn; break;                               // LD Vx, byte
+    case 0x7000: V[x] = (V[x] + nn) & 0xFF; break;               // ADD Vx, byte (VF untouched)
+    case 0x8000: {
+      var vx = V[x], vy = V[y], r, f;
+      switch (n) {
+        case 0x0: V[x] = vy; break;                              // LD Vx, Vy
+        case 0x1: V[x] = vx | vy; if (this.quirks.logicResetsVF) V[0xF] = 0; break;
+        case 0x2: V[x] = vx & vy; if (this.quirks.logicResetsVF) V[0xF] = 0; break;
+        case 0x3: V[x] = vx ^ vy; if (this.quirks.logicResetsVF) V[0xF] = 0; break;
+        case 0x4: r = vx + vy; V[x] = r & 0xFF; V[0xF] = r > 0xFF ? 1 : 0; break;
+        case 0x5: V[x] = (vx - vy) & 0xFF; V[0xF] = vx >= vy ? 1 : 0; break;  // VF = NOT borrow
+        case 0x6: f = (this.quirks.shiftUsesVy ? vy : vx) & 1;
+                  V[x] = (this.quirks.shiftUsesVy ? vy : vx) >> 1; V[0xF] = f; break;
+        case 0x7: V[x] = (vy - vx) & 0xFF; V[0xF] = vy >= vx ? 1 : 0; break;  // SUBN
+        case 0xE: f = ((this.quirks.shiftUsesVy ? vy : vx) >> 7) & 1;
+                  V[x] = ((this.quirks.shiftUsesVy ? vy : vx) << 1) & 0xFF; V[0xF] = f; break;
+        default: return this.fail('未知指令 0x' + op.toString(16) + ' @0x' + pc.toString(16)), op;
+      }
+      break;
+    }
+    case 0x9000:
+      if (n !== 0) return this.fail('未知指令 0x' + op.toString(16) + ' @0x' + pc.toString(16)), op;
+      if (V[x] !== V[y]) this.pc = (this.pc + 2) & 0xFFF; break;            // SNE Vx, Vy
+    case 0xA000: this.I = nnn; break;                            // LD I, addr
+    case 0xB000: this.pc = (nnn + V[0]) & 0xFFF; break;          // JP V0, addr
+    case 0xC000: V[x] = Math.floor(this.randomFn() * 256) & nn; break;      // RND Vx, byte
+    case 0xD000: {                                               // DRW Vx, Vy, n
+      var sx = V[x] % DISP_W, sy = V[y] % DISP_H, collision = 0;
+      for (var row = 0; row < n; row++) {
+        var bits = this.memory[(this.I + row) & 0xFFF];
+        for (var col = 0; col < 8; col++) {
+          if (!(bits & (0x80 >> col))) continue;
+          var px = sx + col, py = sy + row;
+          if (this.quirks.spriteWrap) { px %= DISP_W; py %= DISP_H; }
+          else if (px >= DISP_W || py >= DISP_H) continue;
+          var idx = py * DISP_W + px;
+          if (this.display[idx]) collision = 1;
+          this.display[idx] ^= 1;
+        }
+      }
+      V[0xF] = collision;
+      break;
+    }
+    case 0xE000:
+      if (nn === 0x9E) { if (this.keys[V[x] & 0xF]) this.pc = (this.pc + 2) & 0xFFF; }        // SKP Vx
+      else if (nn === 0xA1) { if (!this.keys[V[x] & 0xF]) this.pc = (this.pc + 2) & 0xFFF; }  // SKNP Vx
+      else return this.fail('未知指令 0x' + op.toString(16) + ' @0x' + pc.toString(16)), op;
+      break;
+    case 0xF000:
+      switch (nn) {
+        case 0x07: V[x] = this.delayTimer; break;                // LD Vx, DT
+        case 0x0A: {                                             // LD Vx, K (wait for key)
+          var pressed = -1;
+          for (var k = 0; k < 16; k++) if (this.keys[k]) { pressed = k; break; }
+          if (pressed < 0) { this.pc = pc; this.waitingForKey = true; }
+          else V[x] = pressed;
+          break;
+        }
+        case 0x15: this.delayTimer = V[x]; break;                // LD DT, Vx
+        case 0x18: this.soundTimer = V[x]; break;                // LD ST, Vx
+        case 0x1E: this.I = (this.I + V[x]) & 0xFFFF; break;     // ADD I, Vx (VF untouched)
+        case 0x29: this.I = FONT_ADDR + (V[x] & 0xF) * 5; break; // LD F, Vx
+        case 0x33:                                               // LD B, Vx (BCD)
+          this.memory[this.I & 0xFFF] = Math.floor(V[x] / 100);
+          this.memory[(this.I + 1) & 0xFFF] = Math.floor(V[x] / 10) % 10;
+          this.memory[(this.I + 2) & 0xFFF] = V[x] % 10;
+          break;
+        case 0x55:                                               // LD [I], Vx
+          for (var i = 0; i <= x; i++) this.memory[(this.I + i) & 0xFFF] = V[i];
+          if (this.quirks.loadStoreIncrementsI) this.I = (this.I + x + 1) & 0xFFFF;
+          break;
+        case 0x65:                                               // LD Vx, [I]
+          for (var j = 0; j <= x; j++) V[j] = this.memory[(this.I + j) & 0xFFF];
+          if (this.quirks.loadStoreIncrementsI) this.I = (this.I + x + 1) & 0xFFFF;
+          break;
+        default: return this.fail('未知指令 0x' + op.toString(16) + ' @0x' + pc.toString(16)), op;
+      }
+      break;
+  }
+  return op;
+};
+Chip8.prototype.peekOpcode = function (addr) {
+  addr = (addr == null ? this.pc : addr) & 0xFFF;
+  return (this.memory[addr] << 8) | this.memory[(addr + 1) & 0xFFF];
+};
+Chip8.prototype.pixelCount = function () {
+  var c = 0; for (var i = 0; i < this.display.length; i++) c += this.display[i]; return c;
+};
+Chip8.prototype.snapshot = function () {
+  return {
+    V: Array.from(this.V), I: this.I, pc: this.pc, sp: this.stack.length,
+    delayTimer: this.delayTimer, soundTimer: this.soundTimer,
+    cycles: this.cycles, halted: this.halted, error: this.error,
+    waitingForKey: this.waitingForKey, pixels: this.pixelCount(), romName: this.romName
+  };
+};
+
+function hex(v, w) { var s = v.toString(16).toUpperCase(); while (s.length < w) s = '0' + s; return s; }
+function disassemble(op) {
+  var nnn = op & 0xFFF, nn = op & 0xFF, n = op & 0xF, x = (op >> 8) & 0xF, y = (op >> 4) & 0xF;
+  var vx = 'V' + hex(x, 1), vy = 'V' + hex(y, 1);
+  switch (op & 0xF000) {
+    case 0x0000: return op === 0x00E0 ? 'CLS' : op === 0x00EE ? 'RET' : 'SYS 0x' + hex(nnn, 3);
+    case 0x1000: return 'JP 0x' + hex(nnn, 3);
+    case 0x2000: return 'CALL 0x' + hex(nnn, 3);
+    case 0x3000: return 'SE ' + vx + ', 0x' + hex(nn, 2);
+    case 0x4000: return 'SNE ' + vx + ', 0x' + hex(nn, 2);
+    case 0x5000: return n === 0 ? 'SE ' + vx + ', ' + vy : '??? 0x' + hex(op, 4);
+    case 0x6000: return 'LD ' + vx + ', 0x' + hex(nn, 2);
+    case 0x7000: return 'ADD ' + vx + ', 0x' + hex(nn, 2);
+    case 0x8000:
+      return ['LD ', 'OR ', 'AND ', 'XOR ', 'ADD ', 'SUB ', 'SHR ', 'SUBN ', null, null, null, null, null, null, 'SHL '][n]
+        ? ['LD ', 'OR ', 'AND ', 'XOR ', 'ADD ', 'SUB ', 'SHR ', 'SUBN ', '', '', '', '', '', '', 'SHL '][n] + vx + ', ' + vy
+        : '??? 0x' + hex(op, 4);
+    case 0x9000: return n === 0 ? 'SNE ' + vx + ', ' + vy : '??? 0x' + hex(op, 4);
+    case 0xA000: return 'LD I, 0x' + hex(nnn, 3);
+    case 0xB000: return 'JP V0, 0x' + hex(nnn, 3);
+    case 0xC000: return 'RND ' + vx + ', 0x' + hex(nn, 2);
+    case 0xD000: return 'DRW ' + vx + ', ' + vy + ', ' + n;
+    case 0xE000: return nn === 0x9E ? 'SKP ' + vx : nn === 0xA1 ? 'SKNP ' + vx : '??? 0x' + hex(op, 4);
+    case 0xF000:
+      switch (nn) {
+        case 0x07: return 'LD ' + vx + ', DT';
+        case 0x0A: return 'LD ' + vx + ', K';
+        case 0x15: return 'LD DT, ' + vx;
+        case 0x18: return 'LD ST, ' + vx;
+        case 0x1E: return 'ADD I, ' + vx;
+        case 0x29: return 'LD F, ' + vx;
+        case 0x33: return 'LD B, ' + vx;
+        case 0x55: return 'LD [I], ' + vx;
+        case 0x65: return 'LD ' + vx + ', [I]';
+        default: return '??? 0x' + hex(op, 4);
+      }
+  }
+  return '??? 0x' + hex(op, 4);
+}
+
+var OPCODES = [
+  ['00E0','CLS 清除畫面'],['00EE','RET 從子程式返回'],['0NNN','SYS 跳到機器碼（本機視為 NOP）'],
+  ['1NNN','JP 跳到 NNN'],['2NNN','CALL 呼叫 NNN'],['3XNN','SE Vx=NN 則跳過下一條'],
+  ['4XNN','SNE Vx≠NN 則跳過'],['5XY0','SE Vx=Vy 則跳過'],['6XNN','LD Vx = NN'],
+  ['7XNN','ADD Vx += NN（不影響 VF）'],['8XY0','LD Vx = Vy'],['8XY1','OR Vx |= Vy'],
+  ['8XY2','AND Vx &= Vy'],['8XY3','XOR Vx ^= Vy'],['8XY4','ADD Vx += Vy，VF = 進位'],
+  ['8XY5','SUB Vx -= Vy，VF = 未借位'],['8XY6','SHR Vx 右移，VF = 移出的位元'],
+  ['8XY7','SUBN Vx = Vy - Vx，VF = 未借位'],['8XYE','SHL Vx 左移，VF = 移出的位元'],
+  ['9XY0','SNE Vx≠Vy 則跳過'],['ANNN','LD I = NNN'],['BNNN','JP 跳到 NNN + V0'],
+  ['CXNN','RND Vx = 隨機 & NN'],['DXYN','DRW 在 (Vx,Vy) 畫 N 列 sprite，VF = 碰撞'],
+  ['EX9E','SKP 按鍵 Vx 按下則跳過'],['EXA1','SKNP 按鍵 Vx 未按下則跳過'],
+  ['FX07','LD Vx = delay 計時器'],['FX0A','LD Vx = 等待按鍵'],['FX15','LD delay 計時器 = Vx'],
+  ['FX18','LD sound 計時器 = Vx'],['FX1E','ADD I += Vx'],['FX29','LD I = Vx 的字型位址'],
+  ['FX33','LD B, Vx：BCD 存入 [I..I+2]'],['FX55','LD [I], Vx：存 V0–Vx'],
+  ['FX65','LD Vx, [I]：讀 V0–Vx']
+];
+
+/* ================= Built-in ROMs (hand-assembled; listings below) ================= */
+var ROMS = [
+  {
+    id: 'pong', title: '🏓 Pong 乒乓', sizeNote: '167 bytes',
+    desc: '左側球拍對牆壁的 Pong：用 Q（鍵 4）上移、A（鍵 7）下移球拍接球。右上角是接球得分，左邊數字是漏接次數；接球與漏接都有嗶聲。球速由 delay 計時器控制。',
+    bytes: [
+      0x60,0x20,0x61,0x10,0x62,0x01,0x63,0x01,0x64,0x0E,0x65,0x00,0x66,0x00,0x00,0xE0,
+      0xA2,0xA0,0x67,0x01,0xD7,0x45,0xA2,0xA5,0xD0,0x12,0x87,0x50,0x68,0x0F,0x87,0x82,
+      0xF7,0x29,0x67,0x3A,0x68,0x01,0xD7,0x85,0x87,0x60,0x68,0x0F,0x87,0x82,0xF7,0x29,
+      0x67,0x32,0x68,0x01,0xD7,0x85,0x67,0x02,0xF7,0x15,0xF7,0x07,0x37,0x00,0x12,0x3A,
+      0x69,0x04,0xE9,0x9E,0x12,0x4A,0x34,0x00,0x74,0xFF,0x69,0x07,0xE9,0x9E,0x12,0x56,
+      0x67,0x1B,0x54,0x70,0x74,0x01,0x80,0x24,0x81,0x34,0x31,0x00,0x12,0x60,0x63,0x01,
+      0x31,0x1E,0x12,0x66,0x63,0xFF,0x30,0x3E,0x12,0x6C,0x62,0xFF,0x30,0x02,0x12,0x8E,
+      0x8A,0x10,0x8A,0x45,0x67,0x00,0x9F,0x70,0x12,0x8E,0x67,0x05,0x8A,0x75,0x67,0x01,
+      0x9F,0x70,0x12,0x8E,0x62,0x01,0x75,0x01,0x67,0x03,0xF7,0x18,0x12,0x0E,0x30,0x00,
+      0x12,0x0E,0x76,0x01,0x60,0x20,0x61,0x10,0x62,0x01,0x67,0x0A,0xF7,0x18,0x12,0x0E,
+      0x80,0x80,0x80,0x80,0x80,0xC0,0xC0
+    ],
+    listing: `  200: 6020  LD V0, 32
+  202: 6110  LD V1, 16
+  204: 6201  LD V2, 1
+  206: 6301  LD V3, 1
+  208: 640E  LD V4, 14
+  20A: 6500  LD V5, 0
+  20C: 6600  LD V6, 0
+loop:
+  20E: 00E0  CLS
+  210: A2A0  LD I, paddle
+  212: 6701  LD V7, 1
+  214: D745  DRW V7, V4, 5
+  216: A2A5  LD I, ball
+  218: D012  DRW V0, V1, 2
+  21A: 8750  LD V7, V5
+  21C: 680F  LD V8, 15
+  21E: 8782  AND V7, V8
+  220: F729  LD F, V7
+  222: 673A  LD V7, 58
+  224: 6801  LD V8, 1
+  226: D785  DRW V7, V8, 5
+  228: 8760  LD V7, V6
+  22A: 680F  LD V8, 15
+  22C: 8782  AND V7, V8
+  22E: F729  LD F, V7
+  230: 6732  LD V7, 50
+  232: 6801  LD V8, 1
+  234: D785  DRW V7, V8, 5
+  236: 6702  LD V7, 2
+  238: F715  LD DT, V7
+wait:
+  23A: F707  LD V7, DT
+  23C: 3700  SE V7, 0
+  23E: 123A  JP wait
+  240: 6904  LD V9, 4
+  242: E99E  SKP V9
+  244: 124A  JP down
+  246: 3400  SE V4, 0
+  248: 74FF  ADD V4, 255
+down:
+  24A: 6907  LD V9, 7
+  24C: E99E  SKP V9
+  24E: 1256  JP move
+  250: 671B  LD V7, 27
+  252: 5470  SE V4, V7
+  254: 7401  ADD V4, 1
+move:
+  256: 8024  ADD V0, V2
+  258: 8134  ADD V1, V3
+  25A: 3100  SE V1, 0
+  25C: 1260  JP chkBot
+  25E: 6301  LD V3, 1
+chkBot:
+  260: 311E  SE V1, 30
+  262: 1266  JP chkRight
+  264: 63FF  LD V3, 255
+chkRight:
+  266: 303E  SE V0, 62
+  268: 126C  JP chkLeft
+  26A: 62FF  LD V2, 255
+chkLeft:
+  26C: 3002  SE V0, 2
+  26E: 128E  JP chkMiss
+  270: 8A10  LD VA, V1
+  272: 8A45  SUB VA, V4
+  274: 6700  LD V7, 0
+  276: 9F70  SNE VF, V7
+  278: 128E  JP chkMiss
+  27A: 6705  LD V7, 5
+  27C: 8A75  SUB VA, V7
+  27E: 6701  LD V7, 1
+  280: 9F70  SNE VF, V7
+  282: 128E  JP chkMiss
+  284: 6201  LD V2, 1
+  286: 7501  ADD V5, 1
+  288: 6703  LD V7, 3
+  28A: F718  LD ST, V7
+  28C: 120E  JP loop
+chkMiss:
+  28E: 3000  SE V0, 0
+  290: 120E  JP loop
+  292: 7601  ADD V6, 1
+  294: 6020  LD V0, 32
+  296: 6110  LD V1, 16
+  298: 6201  LD V2, 1
+  29A: 670A  LD V7, 10
+  29C: F718  LD ST, V7
+  29E: 120E  JP loop
+paddle:
+  2A0: 80 80 80 80 80  DB 0x80,0x80,0x80,0x80,0x80
+ball:
+  2A5: C0 C0  DB 0xC0,0xC0`
+  },
+  {
+    id: 'collect', title: '✦ 星塵收集', sizeNote: '125 bytes',
+    desc: '收集遊戲：W/A/S/D（鍵 5/7/8/9）改變方向，吃掉十字星塵得分（右上角），新星塵以 CXNN 隨機出現在畫面任意位置；玩家可以從邊緣環繞到另一側。',
+    bytes: [
+      0x60,0x20,0x61,0x10,0x62,0x01,0x63,0x00,0x66,0x00,0xC4,0x3F,0xC5,0x1F,0x00,0xE0,
+      0xA2,0x78,0xD4,0x53,0xA2,0x7B,0xD0,0x12,0x87,0x60,0x68,0x0F,0x87,0x82,0xF7,0x29,
+      0x67,0x3A,0x68,0x01,0xD7,0x85,0x67,0x03,0xF7,0x15,0xF7,0x07,0x37,0x00,0x12,0x2A,
+      0x69,0x05,0xE9,0x9E,0x12,0x3A,0x62,0x00,0x63,0xFF,0x69,0x08,0xE9,0x9E,0x12,0x44,
+      0x62,0x00,0x63,0x01,0x69,0x07,0xE9,0x9E,0x12,0x4E,0x62,0xFF,0x63,0x00,0x69,0x09,
+      0xE9,0x9E,0x12,0x58,0x62,0x01,0x63,0x00,0x80,0x24,0x67,0x3F,0x80,0x72,0x81,0x34,
+      0x67,0x1F,0x81,0x72,0x50,0x40,0x12,0x0E,0x51,0x50,0x12,0x0E,0x76,0x01,0x67,0x04,
+      0xF7,0x18,0xC4,0x3F,0xC5,0x1F,0x12,0x0E,0x40,0xE0,0x40,0xC0,0xC0
+    ],
+    listing: `  200: 6020  LD V0, 32
+  202: 6110  LD V1, 16
+  204: 6201  LD V2, 1
+  206: 6300  LD V3, 0
+  208: 6600  LD V6, 0
+  20A: C43F  RND V4, 63
+  20C: C51F  RND V5, 31
+loop:
+  20E: 00E0  CLS
+  210: A278  LD I, pellet
+  212: D453  DRW V4, V5, 3
+  214: A27B  LD I, player
+  216: D012  DRW V0, V1, 2
+  218: 8760  LD V7, V6
+  21A: 680F  LD V8, 15
+  21C: 8782  AND V7, V8
+  21E: F729  LD F, V7
+  220: 673A  LD V7, 58
+  222: 6801  LD V8, 1
+  224: D785  DRW V7, V8, 5
+  226: 6703  LD V7, 3
+  228: F715  LD DT, V7
+wait:
+  22A: F707  LD V7, DT
+  22C: 3700  SE V7, 0
+  22E: 122A  JP wait
+  230: 6905  LD V9, 5
+  232: E99E  SKP V9
+  234: 123A  JP kDown
+  236: 6200  LD V2, 0
+  238: 63FF  LD V3, 255
+kDown:
+  23A: 6908  LD V9, 8
+  23C: E99E  SKP V9
+  23E: 1244  JP kLeft
+  240: 6200  LD V2, 0
+  242: 6301  LD V3, 1
+kLeft:
+  244: 6907  LD V9, 7
+  246: E99E  SKP V9
+  248: 124E  JP kRight
+  24A: 62FF  LD V2, 255
+  24C: 6300  LD V3, 0
+kRight:
+  24E: 6909  LD V9, 9
+  250: E99E  SKP V9
+  252: 1258  JP move
+  254: 6201  LD V2, 1
+  256: 6300  LD V3, 0
+move:
+  258: 8024  ADD V0, V2
+  25A: 673F  LD V7, 63
+  25C: 8072  AND V0, V7
+  25E: 8134  ADD V1, V3
+  260: 671F  LD V7, 31
+  262: 8172  AND V1, V7
+  264: 5040  SE V0, V4
+  266: 120E  JP loop
+  268: 5150  SE V1, V5
+  26A: 120E  JP loop
+  26C: 7601  ADD V6, 1
+  26E: 6704  LD V7, 4
+  270: F718  LD ST, V7
+  272: C43F  RND V4, 63
+  274: C51F  RND V5, 31
+  276: 120E  JP loop
+pellet:
+  278: 40 E0 40  DB 0x40,0xE0,0x40
+player:
+  27B: C0 C0  DB 0xC0,0xC0`
+  },
+  {
+    id: 'demo', title: '🧪 功能展示 Demo', sizeNote: '152 bytes',
+    desc: '測試／展示 ROM：依序畫出 0–F 字型、斜線圖案、棋盤 sprite，並用 FX33 把 237 轉成 BCD 再以字型顯示「237」，最後是移動方框動畫；場景之間有嗶聲與 CALL/RET 子程式延遲。',
+    bytes: [
+      0x00,0xE0,0x6A,0x00,0x6B,0x00,0xFA,0x29,0x6C,0x02,0xDB,0xC5,0x7B,0x04,0x7A,0x01,
+      0x3A,0x10,0x12,0x06,0x60,0x00,0x61,0x0A,0xA2,0x88,0xD0,0x11,0x70,0x03,0x71,0x01,
+      0x31,0x20,0x12,0x18,0x67,0x0F,0xF7,0x18,0x6D,0x1E,0x22,0x7E,0x00,0xE0,0xA2,0x89,
+      0x60,0x00,0x61,0x08,0xD0,0x18,0x60,0x10,0xD0,0x18,0x60,0x20,0xD0,0x18,0x60,0x30,
+      0xD0,0x18,0x60,0xED,0xA2,0x95,0xF0,0x33,0xF2,0x65,0xF0,0x29,0x63,0x18,0x64,0x16,
+      0xD3,0x45,0xF1,0x29,0x63,0x1C,0xD3,0x45,0xF2,0x29,0x63,0x20,0xD3,0x45,0x67,0x08,
+      0xF7,0x18,0x6D,0x1E,0x22,0x7E,0x00,0xE0,0x60,0x00,0x00,0xE0,0xA2,0x91,0x61,0x0E,
+      0xD0,0x14,0x6D,0x02,0x22,0x7E,0x70,0x02,0x30,0x3E,0x12,0x6A,0x12,0x00,0xFD,0x15,
+      0xFE,0x07,0x3E,0x00,0x12,0x80,0x00,0xEE,0x80,0xAA,0x55,0xAA,0x55,0xAA,0x55,0xAA,
+      0x55,0xF0,0x90,0x90,0xF0,0x00,0x00,0x00
+    ],
+    listing: `start:
+  200: 00E0  CLS
+  202: 6A00  LD VA, 0
+  204: 6B00  LD VB, 0
+digits:
+  206: FA29  LD F, VA
+  208: 6C02  LD VC, 2
+  20A: DBC5  DRW VB, VC, 5
+  20C: 7B04  ADD VB, 4
+  20E: 7A01  ADD VA, 1
+  210: 3A10  SE VA, 16
+  212: 1206  JP digits
+  214: 6000  LD V0, 0
+  216: 610A  LD V1, 10
+diag:
+  218: A288  LD I, dot
+  21A: D011  DRW V0, V1, 1
+  21C: 7003  ADD V0, 3
+  21E: 7101  ADD V1, 1
+  220: 3120  SE V1, 32
+  222: 1218  JP diag
+  224: 670F  LD V7, 15
+  226: F718  LD ST, V7
+  228: 6D1E  LD VD, 30
+  22A: 227E  CALL waitSub
+  22C: 00E0  CLS
+  22E: A289  LD I, checker
+  230: 6000  LD V0, 0
+  232: 6108  LD V1, 8
+  234: D018  DRW V0, V1, 8
+  236: 6010  LD V0, 16
+  238: D018  DRW V0, V1, 8
+  23A: 6020  LD V0, 32
+  23C: D018  DRW V0, V1, 8
+  23E: 6030  LD V0, 48
+  240: D018  DRW V0, V1, 8
+  242: 60ED  LD V0, 237
+  244: A295  LD I, buf
+  246: F033  LD B, V0
+  248: F265  LD V2, [I]
+  24A: F029  LD F, V0
+  24C: 6318  LD V3, 24
+  24E: 6416  LD V4, 22
+  250: D345  DRW V3, V4, 5
+  252: F129  LD F, V1
+  254: 631C  LD V3, 28
+  256: D345  DRW V3, V4, 5
+  258: F229  LD F, V2
+  25A: 6320  LD V3, 32
+  25C: D345  DRW V3, V4, 5
+  25E: 6708  LD V7, 8
+  260: F718  LD ST, V7
+  262: 6D1E  LD VD, 30
+  264: 227E  CALL waitSub
+  266: 00E0  CLS
+  268: 6000  LD V0, 0
+anim:
+  26A: 00E0  CLS
+  26C: A291  LD I, box
+  26E: 610E  LD V1, 14
+  270: D014  DRW V0, V1, 4
+  272: 6D02  LD VD, 2
+  274: 227E  CALL waitSub
+  276: 7002  ADD V0, 2
+  278: 303E  SE V0, 62
+  27A: 126A  JP anim
+  27C: 1200  JP start
+waitSub:
+  27E: FD15  LD DT, VD
+wloop:
+  280: FE07  LD VE, DT
+  282: 3E00  SE VE, 0
+  284: 1280  JP wloop
+  286: 00EE  RET
+dot:
+  288: 80  DB 0x80
+checker:
+  289: AA 55 AA 55 AA 55 AA 55  DB 0xAA,0x55,0xAA,0x55,0xAA,0x55,0xAA,0x55
+box:
+  291: F0 90 90 F0  DB 0xF0,0x90,0x90,0xF0
+buf:
+  295: 00 00 00  DB 0,0,0`
+  }
+];
+
+/* Keyboard: rows 1234 / QWER / ASDF / ZXCV -> hex 123C / 456D / 789E / A0BF */
+var KEYMAP = { '1':0x1,'2':0x2,'3':0x3,'4':0xC, 'q':0x4,'w':0x5,'e':0x6,'r':0xD,
+               'a':0x7,'s':0x8,'d':0x9,'f':0xE, 'z':0xA,'x':0x0,'c':0xB,'v':0xF };
+var KEY_LABELS = [ [0x1,'1'],[0x2,'2'],[0x3,'3'],[0xC,'4'], [0x4,'Q'],[0x5,'W'],[0x6,'E'],[0xD,'R'],
+                   [0x7,'A'],[0x8,'S'],[0x9,'D'],[0xE,'F'], [0xA,'Z'],[0x0,'X'],[0xB,'C'],[0xF,'V'] ];
+var THEMES = {
+  green:   { fg:'#57e389', bg:'#04140a' },
+  amber:   { fg:'#ffb000', bg:'#170e00' },
+  ice:     { fg:'#cfe8ff', bg:'#04101f' },
+  magenta: { fg:'#ff6ee7', bg:'#1a0416' }
+};
+
+/* ================= UI ================= */
+var emu = new Chip8();
+var state = { running: true, speed: 10, theme: 'green', sound: true, romId: 'pong', customListing: '' };
+var $ = function (id) { return document.getElementById(id); };
+var canvas = $('screen'), ctx = null;
+try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+
+function draw() {
+  if (!ctx) return;
+  var t = THEMES[state.theme], cell = canvas.width / DISP_W;
+  ctx.fillStyle = t.bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = t.fg;
+  for (var y = 0; y < DISP_H; y++) for (var x = 0; x < DISP_W; x++)
+    if (emu.display[y * DISP_W + x]) ctx.fillRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
+}
+/* register cells */
+var regEls = [];
+(function buildRegs() {
+  var box = $('regs');
+  for (var i = 0; i < 16; i++) {
+    var d = document.createElement('div');
+    d.className = 'reg' + (i === 0xF ? ' flag' : '');
+    d.innerHTML = '<span>V' + hex(i, 1) + (i === 0xF ? ' (旗標)' : '') + '</span><b>00</b>';
+    box.appendChild(d); regEls.push(d.querySelector('b'));
+  }
+})();
+/* opcode table */
+(function buildOpTable() {
+  var tb = $('optable').querySelector('tbody');
+  OPCODES.forEach(function (row) {
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + row[0] + '</td><td>' + row[1] + '</td>';
+    tb.appendChild(tr);
+  });
+})();
+/* keypad */
+var keyBtns = {};
+(function buildKeypad() {
+  var pad = $('keypad');
+  KEY_LABELS.forEach(function (pair) {
+    var key = pair[0], b = document.createElement('button');
+    b.type = 'button'; b.dataset.key = key;
+    b.innerHTML = hex(key, 1) + '<small>鍵盤 ' + pair[1] + '</small>';
+    var on = function (ev) { ev.preventDefault(); setKey(key, true); };
+    var off = function (ev) { ev.preventDefault(); setKey(key, false); };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointerleave', off);
+    b.addEventListener('pointercancel', off);
+    b.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+    pad.appendChild(b); keyBtns[key] = b;
+  });
+})();
+function setKey(key, down) {
+  emu.setKey(key, down);
+  if (keyBtns[key]) keyBtns[key].classList.toggle('down', !!down);
+}
+document.addEventListener('keydown', function (ev) {
+  var tag = (ev.target && ev.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  var k = KEYMAP[(ev.key || '').toLowerCase()];
+  if (k !== undefined) { setKey(k, true); if (!ev.metaKey && !ev.ctrlKey) ev.preventDefault(); }
+});
+document.addEventListener('keyup', function (ev) {
+  var k = KEYMAP[(ev.key || '').toLowerCase()];
+  if (k !== undefined) setKey(k, false);
+});
+
+/* sound: square-wave beep while soundTimer > 0 */
+var audio = null, osc = null, gainNode = null;
+function ensureAudio() {
+  if (audio || !state.sound) return;
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+    audio = new AC();
+    gainNode = audio.createGain(); gainNode.gain.value = 0;
+    gainNode.connect(audio.destination);
+    osc = audio.createOscillator(); osc.type = 'square'; osc.frequency.value = 440;
+    osc.connect(gainNode); osc.start();
+  } catch (e) { audio = null; }
+}
+function updateSound() {
+  if (!audio || !gainNode) return;
+  var on = state.sound && state.running && emu.soundTimer > 0 && !emu.halted;
+  try { gainNode.gain.setTargetAtTime(on ? 0.04 : 0, audio.currentTime, 0.01); }
+  catch (e) { gainNode.gain.value = on ? 0.04 : 0; }
+}
+
+function refreshPanels() {
+  for (var i = 0; i < 16; i++) regEls[i].textContent = hex(emu.V[i], 2);
+  $('reg-i').textContent = hex(emu.I, 3);
+  $('reg-pc').textContent = hex(emu.pc, 3);
+  $('reg-sp').textContent = emu.stack.length;
+  $('reg-stack').textContent = emu.stack.length;
+  $('st-rom').textContent = emu.romName || '—';
+  $('st-pc').textContent = '0x' + hex(emu.pc, 3);
+  $('st-op').textContent = hex(emu.peekOpcode(), 4) + ' ' + disassemble(emu.peekOpcode());
+  $('st-dt').textContent = emu.delayTimer;
+  $('st-st').textContent = emu.soundTimer;
+  $('st-cycles').textContent = emu.cycles;
+  $('st-state').textContent = emu.halted ? '⛔ 已停機' : emu.waitingForKey ? '⌨ 等待按鍵' : state.running ? '▶ 執行中' : '⏸ 已暫停';
+  $('err').textContent = emu.error ? '錯誤：' + emu.error + '（按「重置」重新開始）' : '';
+  var lines = [];
+  for (var a = -2; a < 8; a++) {
+    var addr = (emu.pc + a * 2) & 0xFFF, op = emu.peekOpcode(addr);
+    var line = (a === 0 ? '▶ ' : '  ') + hex(addr, 3) + ': ' + hex(op, 4) + '  ' + disassemble(op);
+    lines.push(a === 0 ? '<span class="cur">' + line + '</span>' : line);
+  }
+  $('disasm').innerHTML = lines.join('\n');
+}
+function frame() {
+  if (state.running && !emu.halted) {
+    for (var i = 0; i < state.speed; i++) { emu.step(); if (emu.halted) break; }
+    emu.tickTimers();
+  }
+  draw(); refreshPanels(); updateSound();
+}
+var timerId = setInterval(frame, 1000 / 60);
+
+function setRunning(r) {
+  state.running = !!r;
+  $('btn-pause').textContent = state.running ? '⏸ 暫停' : '▶ 繼續';
+  refreshPanels();
+}
+function loadRomById(id) {
+  var rom = null;
+  ROMS.forEach(function (r) { if (r.id === id) rom = r; });
+  if (!rom) return false;
+  emu.loadROM(rom.bytes, rom.title);
+  state.romId = id;
+  $('romdesc').textContent = rom.desc + '（' + rom.sizeNote + '，載入位址 0x200）';
+  $('listing').textContent = rom.listing;
+  Array.prototype.forEach.call($('romrow').children, function (b) {
+    b.setAttribute('aria-pressed', b.dataset.rom === id ? 'true' : 'false');
+  });
+  draw(); refreshPanels();
+  return true;
+}
+function disassembleRom(bytes) {
+  var out = ['; 自行載入的 ROM（線性反組譯，資料區也會被解讀為指令）'];
+  for (var i = 0; i + 1 < bytes.length; i += 2) {
+    var op = (bytes[i] << 8) | bytes[i + 1];
+    out.push('  ' + hex(PROG_ADDR + i, 3) + ': ' + hex(op, 4) + '  ' + disassemble(op));
+  }
+  if (bytes.length % 2) out.push('  ' + hex(PROG_ADDR + bytes.length - 1, 3) + ': ' + hex(bytes[bytes.length - 1], 2) + '    DB');
+  return out.join('\n');
+}
+function loadCustomRom(bytes, name) {
+  var arr = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  emu.loadROM(arr, name || 'custom.ch8');
+  state.romId = 'custom';
+  $('romdesc').textContent = '自行載入：' + emu.romName + '（' + arr.length + ' bytes，本機執行、未上傳）';
+  $('listing').textContent = disassembleRom(arr);
+  Array.prototype.forEach.call($('romrow').children, function (b) { b.setAttribute('aria-pressed', 'false'); });
+  draw(); refreshPanels();
+  return arr.length;
+}
+(function buildRomButtons() {
+  var row = $('romrow');
+  ROMS.forEach(function (rom) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = rom.title; b.dataset.rom = rom.id;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () { ensureAudio(); loadRomById(rom.id); setRunning(true); });
+    row.appendChild(b);
+  });
+})();
+$('btn-pause').addEventListener('click', function () { ensureAudio(); setRunning(!state.running); });
+$('btn-step').addEventListener('click', function () {
+  setRunning(false); emu.step(); draw(); refreshPanels();
+});
+$('btn-frame').addEventListener('click', function () {
+  setRunning(false);
+  for (var i = 0; i < state.speed; i++) emu.step();
+  emu.tickTimers(); draw(); refreshPanels();
+});
+$('btn-reset').addEventListener('click', function () { emu.reset(); draw(); refreshPanels(); });
+$('btn-sound').addEventListener('click', function () {
+  state.sound = !state.sound;
+  this.textContent = state.sound ? '🔊 音效開' : '🔇 音效關';
+  this.setAttribute('aria-pressed', state.sound ? 'true' : 'false');
+  if (state.sound) ensureAudio(); updateSound();
+});
+$('speed').addEventListener('input', function () {
+  state.speed = +this.value;
+  $('speed-val').textContent = state.speed + ' 指令/幀（約 ' + state.speed * 60 + ' IPS）';
+});
+$('theme').addEventListener('change', function () { state.theme = this.value; draw(); });
+[['q-shift','shiftUsesVy'],['q-loadstore','loadStoreIncrementsI'],
+ ['q-wrap','spriteWrap'],['q-logicvf','logicResetsVF']].forEach(function (pair) {
+  $(pair[0]).addEventListener('change', function () { emu.quirks[pair[1]] = this.checked; });
+});
+$('romfile').addEventListener('change', function () {
+  var f = this.files && this.files[0];
+  if (!f) return;
+  ensureAudio();
+  var done = function (buf) {
+    try { loadCustomRom(new Uint8Array(buf), f.name); setRunning(true); }
+    catch (e) { $('err').textContent = '載入失敗：' + e.message; }
+  };
+  if (f.arrayBuffer) f.arrayBuffer().then(done).catch(function (e) { $('err').textContent = '讀取失敗：' + e.message; });
+  else {
+    var r = new FileReader();
+    r.onload = function () { done(r.result); };
+    r.onerror = function () { $('err').textContent = '讀取檔案失敗'; };
+    r.readAsArrayBuffer(f);
+  }
+  this.value = '';
+});
+document.addEventListener('pointerdown', ensureAudio, { once: true });
+
+loadRomById('pong');
+setRunning(true);
+draw(); refreshPanels();
+
+window.__app = {
+  Chip8: Chip8, emu: emu, ROMS: ROMS, OPCODES: OPCODES, FONT: FONT,
+  FONT_ADDR: FONT_ADDR, PROG_ADDR: PROG_ADDR, DISP_W: DISP_W, DISP_H: DISP_H,
+  KEYMAP: KEYMAP, KEY_LABELS: KEY_LABELS, THEMES: THEMES, state: state,
+  disassemble: disassemble, disassembleRom: disassembleRom,
+  loadRomById: loadRomById, loadCustomRom: loadCustomRom,
+  setRunning: setRunning, setKey: setKey, draw: draw, refreshPanels: refreshPanels,
+  stepOnce: function () { var op = emu.step(); draw(); refreshPanels(); return op; },
+  stopLoop: function () { clearInterval(timerId); }
+};
+</script>
+</body>
+</html>
